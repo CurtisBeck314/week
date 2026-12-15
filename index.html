@@ -381,7 +381,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
     (data.plan || []).forEach(function (r, ri) {
       var s = parseTime(r.Start); if (s == null) return;
       var e = parseTime(r.End);
-      var kind = kindOf(r.Kind) || 'study';
+      var raw = String(r.Kind || '').toLowerCase().trim();
+      var kind = raw === 'marker' ? 'marker' : (kindOf(raw) || 'study');
       days.forEach(function (d, di) {
         if (!dayMatch(r.Days, d) || !inRange(d, r.From, r.To, termFrom, termTo)) return;
         if (kind === 'marker' || e == null) { markers.push({ day: di, s: s, text: r.Title || clock(s, true) }); return; }
