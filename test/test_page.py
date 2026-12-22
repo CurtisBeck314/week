@@ -75,6 +75,14 @@ TEXTS = [
     (LONG + "\n" + LONG, "Open example.com\nOpen example.com", [LONG, LONG]),
     ("https://example.com/?a=1&b=2", "example.com/?a=1&b=2", ["https://example.com/?a=1&b=2"]),
     ("www.example.com/a/long/way/down/" + X, "Open example.com", [LONG]),
+    # typed without https://
+    ("(direct link: photos.example.com/a/long/way/down/" + X + "). Next", "(direct link: Open photos.example.com). Next", ["https://photos.example.com/a/long/way/down/" + X]),
+    ("docs.google.com/document/d/" + X, "Open the Google Doc", ["https://docs.google.com/document/d/" + X]),
+    ("See example.org/tickets, then rest", "See example.org/tickets, then rest", ["https://example.org/tickets"]),
+    # not addresses
+    ("and/or 9:00/10:00 e.g./i.e. v1.2/3 Node.js/React a.m./p.m.", "and/or 9:00/10:00 e.g./i.e. v1.2/3 Node.js/React a.m./p.m.", []),
+    ("someone@example.com or someone@example.com/x", "someone@example.com or someone@example.com/x", []),
+    ("example.com", "example.com", []),
     ("no links <b>here</b> & none", "no links <b>here</b> & none", []),
     ("javascript:alert(1)", "javascript:alert(1)", []),
 ]
@@ -95,7 +103,7 @@ def feed(url, busy=True):
     at = lambda i, t: day(i) + "T" + t + ":00"
     ev = lambda i, title, a, b, **kw: dict(dict(id="e%s%s" % (i, a), cal="must", title=title, allDay=False,
                                                start=at(i, a), end=at(i, b), location="", desc=""), **kw)
-    many = "Plain words first.\n" + "\n".join("- " + u for u, _ in NAMES)
+    many = "Plain words first. Bare: example.com/a/long/way/down/" + X + "\n" + "\n".join("- " + u for u, _ in NAMES)
     events = [
         ev(0, "Sample errand", "09:00", "10:30", location="1 Example St, Sampletown", desc=many),
         ev(1, "Sample call", "09:00", "10:00", location=LONG, desc="Join: " + LONG),

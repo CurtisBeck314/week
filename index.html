@@ -323,12 +323,14 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   }
   function withLinks(text, plain, link) {
     text = String(text == null ? '' : text);
-    var re = /\uE000([^\uE000-\uE002]*)\uE001([^\uE000-\uE002]*)\uE002|(?:https?:\/\/|\bwww\.(?=[^\s.]+\.))[^\s<>"\uE000-\uE002]+/gi, out = '', at = 0, m;
+    // Finds formatted links, https:// addresses, www. addresses, and ones typed bare, like example.com/page.
+    var re = /\uE000([^\uE000-\uE002]*)\uE001([^\uE000-\uE002]*)\uE002|(?:https?:\/\/|\bwww\.(?=[^\s.]+\.)|\b(?:[a-z0-9-]+\.)+(?:com|org|net|edu|gov|mil|info|biz|app|dev|page|site|online|store|shop|tech|cloud|link|me|us|co|io|ai|gl|gle|ly|be|tv|fm|gg|ca|uk|eu)\/)[^\s<>"\uE000-\uE002]+/gi, out = '', at = 0, m;
     while ((m = re.exec(text))) {
       var named = m[2] != null, u = named ? m[2].trim() : tidyUrl(m[0]), words = named ? m[1].replace(/\s+/g, ' ').trim() : '';
       out += plain(text.slice(at, m.index));
       at = re.lastIndex = m.index + (named ? m[0].length : u.length);
-      if (/^www\./i.test(u)) u = 'https://' + u;
+      if (!named && text.charAt(m.index - 1) === '@') { out += plain(u); continue; }               // the end of an email address
+      if (!named && !/^https?:/i.test(u)) u = 'https://' + u;
       if (!/^https?:\/\/[^\/?#]/i.test(u)) out += plain(named ? words : u);                       // not a web address: just the words
       else out += link(u, words && !/^(https?:|www\.)|^\S{31,}$/i.test(words) ? words : linkName(u));   // words someone chose for a link stay
     }
