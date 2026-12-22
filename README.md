@@ -22,5 +22,17 @@ The feed, its key and everything it returns live in the owner's private accounts
 ## Changing it
 
 The owner's private notes describe how to change what the page shows and how to edit this
-file safely. Code changes here: edit `index.html`, test it against fake data, commit, push.
+file safely. Code changes here: edit `index.html`, run the test, commit, push.
+
+    python3 test/test_page.py
+
+The test draws the page at phone size with made-up data and fails if a long web address shows
+anywhere, a tap would go to the wrong address, the page logs an error, or anything runs off the
+screen. Don't push while it fails.
+
+**Web addresses.** All text from the feed goes on the page through `linkify` (tappable) or
+`shortLinks` (not tappable). Known sites show a plain name ("Open in Uber"), any other long
+address shows as "Open <site>". To name another site, add one line to `SITES` and one to the
+test's `NAMES`.
+
 GitHub Pages republishes within a minute or two.

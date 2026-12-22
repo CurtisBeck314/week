@@ -145,11 +145,11 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .kind i { width: 9px; height: 9px; border-radius: 3px; background: var(--b); display: inline-block; }
 .h { font-size: 21px; font-weight: 700; letter-spacing: -.3px; margin: 4px 0 2px; line-height: 1.2; }
 .when { color: var(--muted); font-size: 14px; }
-.where { margin-top: 3px; font-size: 14px; }
+.where { margin-top: 3px; font-size: 14px; overflow-wrap: anywhere; }
 .where a, .sec a { color: var(--accent); text-decoration: none; }
 .sec { margin-top: 16px; }
 .sec > b { display: block; font-size: 11.5px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); margin-bottom: 6px; }
-.note { background: var(--bg); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; font-size: 14.5px; line-height: 1.42; white-space: pre-wrap; }
+.note { background: var(--bg); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; font-size: 14.5px; line-height: 1.42; white-space: pre-wrap; overflow-wrap: anywhere; }
 .note .meta { display: block; margin-top: 5px; font-size: 11.5px; color: var(--muted); white-space: normal; }
 .note.todo { color: var(--muted); font-size: 13.5px; }
 .tag { display: inline-block; font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 6px; margin-right: 5px; text-transform: uppercase; letter-spacing: .3px; }
@@ -257,13 +257,86 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   function span(s, e) { return clock(s).replace(/ (AM|PM)$/, (s < 720) === (e < 720) ? '' : ' $1') + ' – ' + clock(e); }
   function dayName(d, long) { return long ? ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d.getDay()] : DAYS[d.getDay()]; }
   function plainText(html) {
-    var s = String(html || '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li)>/gi, '\n').replace(/<li[^>]*>/gi, '• ');
+    var s = String(html || '').replace(/<a\b[^>]*?href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>([\s\S]*?)<\/a>/gi, function (all, a, b, c, t) {   // keep a link's words and its address together for linkify
+      return '\uE000' + t.replace(/<[^>]+>/g, '') + '\uE001' + (a || b || c || '') + '\uE002';
+    }).replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li)>/gi, '\n').replace(/<li[^>]*>/gi, '• ');
     var el = document.createElement('div'); el.innerHTML = s.replace(/<[^>]+>/g, '');
     return el.textContent.replace(/\n{3,}/g, '\n\n').trim();
   }
-  function linkify(text) {
-    return esc(text).replace(/https?:\/\/[^\s<]+/g, function (u) { return '<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>'; });
+  // ---- web addresses: start ----
+  // Every piece of text from the feed goes on the page through linkify (tappable) or shortLinks (not
+  // tappable), so a long web address never shows. Known sites get a plain name ("Open in Uber"),
+  // every other long address shows as "Open <site>". Nobody has to shorten anything by hand.
+  // To name one more site, add a line: [site, what the rest of the address has to match ('' = anything), name].
+  // The first match wins. Then add a case to test/test_page.py and run it before pushing.
+  var LONG_LINK = 30;
+  var SITES = [
+    ['google.com', '^/maps(/dir\\b|.*[?&](daddr|destination)=)', 'Open the route in Google Maps'],
+    ['google.com', '^/maps', 'Open in Google Maps'],
+    ['maps.google.com', '[?&](daddr|destination)=', 'Open the route in Google Maps'],
+    ['maps.google.com', '', 'Open in Google Maps'],
+    ['maps.app.goo.gl', '', 'Open in Google Maps'],
+    ['maps.apple.com', '^/directions|[?&]daddr=', 'Open the route in Apple Maps'],
+    ['maps.apple.com', '', 'Open in Apple Maps'],
+    ['uber.com', '', 'Open in Uber'],
+    ['docs.google.com', '^/document', 'Open the Google Doc'],
+    ['docs.google.com', '^/spreadsheets', 'Open the Google Sheet'],
+    ['docs.google.com', '^/presentation', 'Open the slides'],
+    ['docs.google.com', '^/forms', 'Open the form'],
+    ['forms.gle', '', 'Open the form'],
+    ['drive.google.com', '', 'Open in Google Drive'],
+    ['mail.google.com', '', 'Open in Gmail'],
+    ['calendar.google.com', '', 'Open in Google Calendar'],
+    ['meet.google.com', '', 'Join on Google Meet'],
+    ['zoom.us', '', 'Join on Zoom'],
+    ['teams.microsoft.com', '', 'Join on Teams'],
+    ['youtube.com', '', 'Watch on YouTube'],
+    ['youtu.be', '', 'Watch on YouTube'],
+    ['instructure.com', '', 'Open in Canvas'],
+    ['store.steampowered.com', '', 'Open in Steam'],
+    ['tools.usps.com', '', 'Track on USPS'],
+    ['claude.ai', '', 'Open in Claude']
+  ];
+  function linkName(u) {
+    var m = String(u).match(/^https?:\/\/([^\/?#]*)(.*)$/i);
+    if (!m) return String(u);
+    var host = m[1].replace(/^.*@/, '').replace(/:\d+$/, '').toLowerCase().replace(/^www\./, ''), rest = m[2], q;
+    if (host === 'google.com' && /^\/url\?/.test(rest) && (q = rest.match(/[?&](?:q|url)=(https?[^&]+)/i))) {   // Google's own wrapper around a link
+      try { return linkName(decodeURIComponent(q[1])); } catch (e) { /* show it as google.com */ }
+    }
+    for (var i = 0; i < SITES.length; i++) {
+      var site = SITES[i][0];
+      if ((host === site || host.slice(-site.length - 1) === '.' + site) && (!SITES[i][1] || new RegExp(SITES[i][1], 'i').test(rest))) return SITES[i][2];
+    }
+    var bare = host + rest.replace(/\/$/, ''), parts = host.split('.');
+    if (bare.length <= LONG_LINK) return bare;
+    while (parts.join('.').length > LONG_LINK && parts.length > 2) parts.shift();
+    return 'Open ' + parts.join('.');
   }
+  function tidyUrl(u) {   // the end of a sentence, or a bracket closed after the address, is not part of it
+    for (var was = ''; was !== u;) {
+      was = u;
+      u = u.replace(/[.,;:!?'*\u2019\u201D\u2026]+$/, '');
+      if (/[)\]]$/.test(u) && u.split(/[(\[]/).length < u.split(/[)\]]/).length) u = u.slice(0, -1);
+    }
+    return u;
+  }
+  function withLinks(text, plain, link) {
+    text = String(text == null ? '' : text);
+    var re = /\uE000([^\uE000-\uE002]*)\uE001([^\uE000-\uE002]*)\uE002|(?:https?:\/\/|\bwww\.(?=[^\s.]+\.))[^\s<>"\uE000-\uE002]+/gi, out = '', at = 0, m;
+    while ((m = re.exec(text))) {
+      var named = m[2] != null, u = named ? m[2].trim() : tidyUrl(m[0]), words = named ? m[1].replace(/\s+/g, ' ').trim() : '';
+      out += plain(text.slice(at, m.index));
+      at = re.lastIndex = m.index + (named ? m[0].length : u.length);
+      if (/^www\./i.test(u)) u = 'https://' + u;
+      if (!/^https?:\/\/[^\/?#]/i.test(u)) out += plain(named ? words : u);                       // not a web address: just the words
+      else out += link(u, words && !/^(https?:|www\.)|^\S{31,}$/i.test(words) ? words : linkName(u));   // words someone chose for a link stay
+    }
+    return out + plain(text.slice(at));
+  }
+  function linkify(text) { return withLinks(text, esc, function (u, name) { return '<a href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(name) + '</a>'; }); }
+  function shortLinks(text) { return withLinks(text, String, function (u, name) { return name; }); }   // where a link can't be tapped
+  // ---- web addresses: end ----
   function kindOf(k) { k = String(k || '').toLowerCase().trim(); return KINDS.indexOf(k) >= 0 ? k : ''; }
   function guessKind(t) {
     if (/\blab\b/.test(t)) return 'lab';
@@ -358,7 +431,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 
     events.forEach(function (ev) {
       var c = classify(ev.title || '(no title)', ev.cal);
-      var base = { id: ev.id, cal: ev.cal, title: ev.title, label: c.label, clean: c.clean, kind: c.kind, food: c.food, location: ev.location, desc: plainText(ev.desc) };
+      var base = { id: ev.id, cal: ev.cal, title: ev.title, label: shortLinks(c.label), clean: shortLinks(c.clean), kind: c.kind, food: c.food, location: ev.location, desc: plainText(ev.desc) };
       if (ev.allDay) {
         var s = parseDate(ev.start), e = parseDate(ev.end);
         var a = Math.round((s - week) / 864e5), b = Math.round((e - week) / 864e5) - 1;   // end is exclusive
@@ -385,7 +458,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
       var kind = raw === 'marker' ? 'marker' : (kindOf(raw) || 'study');
       days.forEach(function (d, di) {
         if (!dayMatch(r.Days, d) || !inRange(d, r.From, r.To, termFrom, termTo)) return;
-        if (kind === 'marker' || e == null) { markers.push({ day: di, s: s, text: r.Title || clock(s, true) }); return; }
+        if (kind === 'marker' || e == null) { markers.push({ day: di, s: s, text: shortLinks(r.Title) || clock(s, true) }); return; }
         if (raceDay[di]) return;
         var segs = [[s, e]];
         blocks.forEach(function (b) {
@@ -399,7 +472,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
         });
         segs.forEach(function (g, gi) {
           if (g[1] - g[0] < 20) return;
-          blocks.push({ id: 'plan-' + ri + '-' + di + '-' + gi, cal: 'plan', title: r.Title || 'Plan', label: r.Title || 'Plan', clean: r.Title || 'Plan',
+          blocks.push({ id: 'plan-' + ri + '-' + di + '-' + gi, cal: 'plan', title: r.Title || 'Plan', label: shortLinks(r.Title || 'Plan'), clean: shortLinks(r.Title || 'Plan'),
             kind: kind, day: di, s: g[0], e: g[1], where: r.Where, what: r.What, planned: [s, e] });
         });
       });
@@ -531,7 +604,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
           mctx.font = '400 ' + s2 + 'px -apple-system, BlinkMacSystemFont, system-ui, sans-serif';
           sub += '<div class="s">' + (b.e - b.s >= 30 && mctx.measureText(tFull).width <= wid - 7 ? tFull : clock(b.s, true)) + '</div>';
         }
-        if (showSub && (b.where || b.location)) sub += '<div class="s">' + esc(b.where || b.location) + '</div>';
+        if (showSub && (b.where || b.location)) sub += '<div class="s">' + esc(shortLinks(b.where || b.location)) + '</div>';
         if (b.clash && b.clash.length && hgt >= 38) sub += '<div class="s warn">⚠ overlap</div>';
         g += '<div role="button" tabindex="0" class="ev k-' + b.kind + (b.kind === 'study' || b.kind === 'open' || b.cal === 'claude' ? ' dash' : '') + '" data-ev="' + esc(b.id) + '" style="' + kindVars(b.kind) +
           'top:' + top + 'px;height:' + hgt + 'px;left:' + left + 'px;width:' + wid + 'px;z-index:' + (1 + b.depth) + ';--fs:' + size + 'px;--fs2:' + Math.min(size, fs - 1.5) + 'px">' +
@@ -567,7 +640,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
     if (t != null) statusText = t;
     var title = S.data && S.data.settings && S.data.settings.Title;
     var parts = [];
-    if (title) parts.push(esc(title));
+    if (title) parts.push(esc(shortLinks(title)));
     if (statusText) parts.push(statusText);
     var html = parts.join(' · ');
     if (S.jumpedFrom) html = 'Empty week skipped · <a href="#" id="backThis">show it</a>';
@@ -636,7 +709,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   function noteHtml(n) {
     var sure = String(n.Sure || '').toLowerCase();
     var tag = sure === 'guess' ? '<span class="tag guess">Guess</span>' : sure === 'todo' ? '<span class="tag todo">Not in yet</span>' : '';
-    var meta = [tag, n.Source ? esc(n.Source) : ''].filter(Boolean).join(' ');
+    var meta = [tag, n.Source ? linkify(n.Source) : ''].filter(Boolean).join(' ');
     return '<div class="note' + (sure === 'todo' ? ' todo' : '') + '">' + linkify(n.Detail || '') + (meta ? '<span class="meta">' + meta + '</span>' : '') + '</div>';
   }
 
@@ -649,7 +722,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
     var html = '<div class="kind" style="' + kindVars(b.kind) + '"><i></i>' + (b.cal === 'claude' ? "Claude's plan" : KIND_NAMES[b.kind] || 'Event') + (b.food ? ' · 🍽 food' : '') + '</div>' +
       '<div class="h">' + esc(b.clean || b.label) + '</div><div class="when">' + when + '</div>';
     var place = b.location || b.where;
-    if (place) html += '<div class="where"><a href="https://maps.apple.com/?q=' + encodeURIComponent(place) + '">' + esc(place) + '</a></div>';
+    if (place) html += '<div class="where">' + (/https?:\/\//i.test(place) ? linkify(place) : '<a href="https://maps.apple.com/?q=' + encodeURIComponent(place) + '">' + esc(place) + '</a>') + '</div>';
     if (b.clash && b.clash.length) html += '<div class="sec"><div class="note" style="color:var(--now)">⚠ Overlaps ' + esc(b.clash.join(', ')) + '</div></div>';
     var notes = d ? notesFor(m, b, d) : [];
     var real = notes.filter(function (n) { return String(n.Sure || '').toLowerCase() !== 'todo'; });
@@ -685,7 +758,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
     function row(b, tm, type) {
       var ns = notesFor(m, b, d).filter(function (n) { return String(n.Sure || '').toLowerCase() !== 'todo'; });
       var line = ns.length ? ns[0].Detail : (b.what || b.location || '');
-      return '<div role="button" tabindex="0" class="row" style="' + kindVars(b.kind) + '" data-' + type + '="' + esc(b.id) + '"><div class="tm">' + tm + '</div><div class="sw"></div><div class="bd"><div>' + esc(b.clean || b.label) + (b.food ? ' 🍽' : '') + '</div>' + (line ? '<div>' + esc(line) + '</div>' : '') + '</div></div>';
+      return '<div role="button" tabindex="0" class="row" style="' + kindVars(b.kind) + '" data-' + type + '="' + esc(b.id) + '"><div class="tm">' + tm + '</div><div class="sw"></div><div class="bd"><div>' + esc(b.clean || b.label) + (b.food ? ' 🍽' : '') + '</div>' + (line ? '<div>' + esc(shortLinks(line)) + '</div>' : '') + '</div></div>';
     }
   }
 
